@@ -1,0 +1,1195 @@
+/* ==========================================
+   HEARTH COZY DESIGN SYSTEM & CSS TOKENS
+   ========================================== */
+
+:root {
+    /* Color Palette - Warm, Fireside, Editorial Cozy */
+    --cozy-bg: hsl(24, 15%, 11%);          /* Deep warm charcoal/espresso */
+    --cozy-card: hsl(24, 14%, 16%);        /* Rich toasted cocoa */
+    --cozy-card-hover: hsl(24, 14%, 20%);  /* Lighter warm cocoa */
+    --cozy-card-border: rgba(245, 235, 230, 0.08);
+    --cozy-card-border-active: rgba(249, 115, 22, 0.3);
+    
+    /* Brand Accents */
+    --cozy-amber: hsl(38, 92%, 52%);       /* Glowing embers */
+    --cozy-orange: hsl(24, 85%, 54%);      /* Fireside flame */
+    --cozy-terracotta: hsl(15, 75%, 48%);  /* Warm clay */
+    --cozy-crimson: hsl(5, 70%, 48%);      /* Cranberry comfort */
+    --cozy-green: hsl(104, 30%, 45%);      /* Sage leaf */
+    
+    /* Text Colors */
+    --text-primary: hsl(24, 40%, 94%);     /* Warm toasted vanilla */
+    --text-secondary: hsl(24, 12%, 72%);   /* Roasted sandstone */
+    --text-muted: hsl(24, 8%, 52%);        /* Soft ash gray */
+    
+    /* Interactive States & Shadows */
+    --focus-ring: rgba(249, 115, 22, 0.4);
+    --glow-shadow: 0 0 25px rgba(249, 115, 22, 0.2);
+    --shadow-soft: 0 8px 30px rgba(0, 0, 0, 0.3);
+    --shadow-strong: 0 16px 40px rgba(0, 0, 0, 0.5);
+    
+    /* Layout */
+    --max-width: 1100px;
+    --header-height: 72px;
+    
+    /* Fonts */
+    --font-heading: 'Fraunces', serif;
+    --font-body: 'Outfit', sans-serif;
+    
+    /* Transitions */
+    --transition-fast: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    --transition-normal: 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    --transition-slow: 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ==========================================
+   BASE STYLES & LAYOUTS
+   ========================================== */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+    background-color: var(--cozy-bg);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    line-height: 1.6;
+    overflow-x: hidden;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+body.auth-open {
+    overflow: hidden;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.25;
+}
+
+button, input, select, textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    outline: none;
+}
+
+button {
+    cursor: pointer;
+    user-select: none;
+}
+
+/* ==========================================
+   SCROLLBAR STYLES
+   ========================================== */
+
+::-webkit-scrollbar {
+    width: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--cozy-bg);
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--cozy-card);
+    border: 2px solid var(--cozy-bg);
+    border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--cozy-card-hover);
+}
+
+/* ==========================================
+   STICKY HEADER (CRITICAL FIX FOR TEXT OVERLAP)
+   ========================================== */
+
+.top-bar {
+    position: sticky;
+    top: 0;
+    /* Highest priority stack so cards scroll behind it */
+    z-index: 1000; 
+    height: var(--header-height);
+    background: rgba(34, 30, 27, 0.85); /* Semitransparent coffee */
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--cozy-card-border);
+    transition: background var(--transition-fast), border var(--transition-fast);
+}
+
+.header-container {
+    max-width: var(--max-width);
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Brand Logo Styling */
+.logo-area {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+.logo-icon-wrapper {
+    background: transparent;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+}
+
+.brand-logo-img {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+}
+
+.nav-user-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--cozy-orange);
+}
+
+.brand-name {
+    font-family: var(--font-heading);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    background: linear-gradient(to right, var(--text-primary), var(--text-secondary));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+/* Navigation Links */
+.nav-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.nav-tab {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: all var(--transition-fast);
+    position: relative;
+    overflow: hidden;
+}
+
+.nav-tab i {
+    width: 16px;
+    height: 16px;
+    transition: transform var(--transition-fast);
+}
+
+.nav-tab:hover {
+    color: var(--text-primary);
+    background: rgba(245, 235, 230, 0.04);
+}
+
+.nav-tab:hover i {
+    transform: translateY(-1px);
+}
+
+.nav-tab.active {
+    color: var(--cozy-orange);
+    background: rgba(249, 115, 22, 0.08);
+    font-weight: 600;
+}
+
+/* Header Avatar button */
+.profile-avatar-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px 6px 6px;
+    background: rgba(245, 235, 230, 0.03);
+    border: 1px solid var(--cozy-card-border);
+    border-radius: 30px;
+    transition: all var(--transition-fast);
+}
+
+.profile-avatar-btn:hover {
+    background: rgba(245, 235, 230, 0.06);
+    border-color: rgba(249, 115, 22, 0.3);
+}
+
+.nav-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid var(--cozy-orange);
+}
+
+.nav-username {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+/* ==========================================
+   MAIN CONTENT AREA
+   ========================================== */
+
+.main-content {
+    flex: 1;
+    max-width: var(--max-width);
+    width: 100%;
+    margin: 0 auto;
+    padding: 32px 24px;
+}
+
+/* Tab Display Logic */
+.tab-content {
+    display: none;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity var(--transition-normal), transform var(--transition-normal);
+}
+
+.tab-content.active {
+    display: block;
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* ==========================================
+   COZY DESIGN SYSTEM BUTTONS
+   ========================================== */
+
+.primary-btn {
+    background: linear-gradient(135deg, var(--cozy-orange), var(--cozy-terracotta));
+    color: var(--text-primary);
+    padding: 14px 24px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-shadow: 0 4px 15px rgba(249, 115, 22, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: all var(--transition-fast);
+}
+
+.primary-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(249, 115, 22, 0.35);
+    background: linear-gradient(135deg, hsl(24, 85%, 58%), hsl(15, 75%, 52%));
+}
+
+.primary-btn:active {
+    transform: translateY(0);
+}
+
+.secondary-btn {
+    background: var(--cozy-card);
+    border: 1px solid var(--cozy-card-border);
+    color: var(--text-secondary);
+    padding: 12px 20px;
+    border-radius: 12px;
+    font-weight: 500;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all var(--transition-fast);
+}
+
+.secondary-btn:hover {
+    background: var(--cozy-card-hover);
+    color: var(--text-primary);
+    border-color: rgba(245, 235, 230, 0.15);
+}
+
+.danger-btn-outline {
+    color: var(--cozy-crimson);
+    border-color: rgba(220, 38, 38, 0.2);
+}
+
+.danger-btn-outline:hover {
+    background: rgba(220, 38, 38, 0.08);
+    border-color: var(--cozy-crimson);
+    color: var(--text-primary);
+}
+
+.clear-link-btn {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: color var(--transition-fast);
+}
+
+.clear-link-btn:hover {
+    color: var(--cozy-crimson);
+}
+
+.clear-link-btn i {
+    width: 14px;
+    height: 14px;
+}
+
+/* ==========================================
+   HOME TAB COMPONENT STYLING
+   ========================================== */
+
+/* Hero Banner Card */
+.hero-card {
+    position: relative;
+    background-color: var(--cozy-card);
+    background-image: radial-gradient(circle at 100% 0%, rgba(249, 115, 22, 0.12), transparent 50%),
+                      radial-gradient(circle at 0% 100%, rgba(194, 65, 12, 0.08), transparent 40%);
+    border-radius: 24px;
+    padding: 40px;
+    border: 1px solid var(--cozy-card-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    margin-bottom: 32px;
+    overflow: hidden;
+    box-shadow: var(--shadow-soft);
+}
+
+.hero-info {
+    position: relative;
+    z-index: 2;
+    max-width: 600px;
+}
+
+.hero-subtitle {
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--cozy-amber);
+    font-weight: 700;
+    margin-bottom: 12px;
+    display: inline-block;
+}
+
+.hero-title {
+    font-size: 40px;
+    font-weight: 800;
+    margin-bottom: 16px;
+    letter-spacing: -1px;
+}
+
+.hero-description {
+    color: var(--text-secondary);
+    font-size: 16px;
+    line-height: 1.6;
+}
+
+/* Glowing Fireside CSS Illustration */
+.cozy-fire-graphic {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    background: rgba(34, 30, 27, 0.4);
+    border-radius: 50%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 15px;
+    border: 1px solid rgba(245, 235, 230, 0.05);
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
+    flex-shrink: 0;
+}
+
+.cozy-fire-graphic::after {
+    content: '';
+    position: absolute;
+    bottom: 15px;
+    width: 50px;
+    height: 8px;
+    background: #4A3B32;
+    border-radius: 4px;
+    z-index: 3;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+}
+
+.fire-base {
+    position: absolute;
+    bottom: 15px;
+    width: 50px;
+    height: 50px;
+    background: radial-gradient(circle, var(--cozy-orange), transparent 70%);
+    filter: blur(8px);
+    opacity: 0.8;
+    z-index: 1;
+}
+
+.flame-particle {
+    position: absolute;
+    bottom: 20px;
+    border-radius: 50% 50% 20% 20%;
+    transform-origin: bottom center;
+    animation: flicker 1.8s infinite ease-in-out alternate;
+    z-index: 2;
+}
+
+.flame-particle.red {
+    width: 32px;
+    height: 60px;
+    background: linear-gradient(to top, var(--cozy-crimson), var(--cozy-terracotta));
+    animation-delay: 0s;
+    opacity: 0.8;
+}
+
+.flame-particle.orange {
+    width: 24px;
+    height: 48px;
+    background: linear-gradient(to top, var(--cozy-terracotta), var(--cozy-orange));
+    animation-delay: 0.3s;
+    opacity: 0.9;
+}
+
+.flame-particle.yellow {
+    width: 14px;
+    height: 30px;
+    background: linear-gradient(to top, var(--cozy-orange), var(--cozy-amber), #FFE082);
+    animation-delay: 0.6s;
+    opacity: 0.95;
+}
+
+@keyframes flicker {
+    0% { transform: scale(1) rotate(-2deg); opacity: 0.8; }
+    50% { transform: scale(1.1) rotate(2deg) skewX(2deg); opacity: 1; }
+    100% { transform: scale(0.9) rotate(-1deg); opacity: 0.85; }
+}
+
+/* ==========================================
+   RECIPE RECOMMENDER COMPONENT
+   ========================================== */
+
+.recommender-container {
+    background: var(--cozy-card);
+    border-radius: 20px;
+    padding: 24px;
+    border: 1px solid var(--cozy-card-border);
+    box-shadow: var(--shadow-soft);
+    margin-bottom: 40px;
+}
+
+/* Recommendation Search Bar Row */
+.recommender-search-bar {
+    display: flex;
+    gap: 16px;
+    position: relative;
+}
+
+.search-enter-btn {
+    padding: 0 28px;
+    height: 52px;
+    border-radius: 12px;
+    white-space: nowrap;
+}
+
+.recommend-helper-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px dashed var(--cozy-card-border);
+}
+
+.recommend-helper-text {
+    font-size: 14px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.input-wrapper {
+    flex: 1;
+    position: relative;
+    background: rgba(20, 18, 16, 0.4);
+    border: 1.5px solid var(--cozy-card-border);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    transition: all var(--transition-fast);
+}
+
+.input-wrapper:focus-within {
+    border-color: var(--cozy-orange);
+    background: rgba(20, 18, 16, 0.6);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.search-input-icon {
+    color: var(--text-muted);
+    width: 20px;
+    height: 20px;
+    margin-right: 12px;
+}
+
+.input-wrapper input {
+    width: 100%;
+    height: 52px;
+    font-size: 15px;
+    color: var(--text-primary);
+}
+
+.input-wrapper input::placeholder {
+    color: var(--text-muted);
+}
+
+.clear-input-btn {
+    color: var(--text-muted);
+    padding: 4px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.clear-input-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255,255,255,0.05);
+}
+
+.clear-input-btn i {
+    width: 16px;
+    height: 16px;
+}
+
+/* Recommend Button & Options Popover Container */
+.recommend-btn-wrapper {
+    position: relative;
+    display: inline-block;
+}
+
+.recommend-btn {
+    height: 100%;
+    white-space: nowrap;
+    padding: 0 28px;
+    border-radius: 12px;
+}
+
+.btn-chevron {
+    width: 16px;
+    height: 16px;
+    transition: transform var(--transition-fast);
+}
+
+.recommend-btn-wrapper.active .btn-chevron {
+    transform: rotate(180deg);
+}
+
+/* Recommendation Options Menu (Dropdown) */
+.recommend-options-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 340px;
+    background: var(--cozy-card-hover);
+    border: 1px solid var(--cozy-card-border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-strong);
+    display: none;
+    flex-direction: column;
+    padding: 8px;
+    z-index: 10;
+    transform: translateY(-10px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+
+.recommend-btn-wrapper.active .recommend-options-menu {
+    display: flex;
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.menu-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    text-align: left;
+    transition: background var(--transition-fast);
+}
+
+.menu-item:hover {
+    background: rgba(245, 235, 230, 0.06);
+}
+
+.menu-item i {
+    color: var(--cozy-orange);
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+.menu-item-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.menu-item-text strong {
+    font-size: 14px;
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.menu-item-text span {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+/* ==========================================
+   SIMMERING LOADING ANIMATION STYLING
+   ========================================== */
+
+.cooking-loader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 0 20px;
+    text-align: center;
+}
+
+.pot-wrapper {
+    position: relative;
+    width: 80px;
+    height: 80px;
+    margin-bottom: 16px;
+}
+
+.pot {
+    position: absolute;
+    bottom: 5px;
+    left: 10px;
+    width: 60px;
+    height: 40px;
+    background: #736257;
+    border-radius: 0 0 20px 20px;
+    border: 2px solid #5A4A3F;
+    z-index: 2;
+}
+
+/* Handles on Pot */
+.pot::before, .pot::after {
+    content: '';
+    position: absolute;
+    top: 8px;
+    width: 10px;
+    height: 12px;
+    border: 2px solid #5A4A3F;
+    border-radius: 4px;
+}
+
+.pot::before {
+    left: -10px;
+    border-right: none;
+    border-radius: 4px 0 0 4px;
+}
+
+.pot::after {
+    right: -10px;
+    border-left: none;
+    border-radius: 0 4px 4px 0;
+}
+
+.pot-lid {
+    position: absolute;
+    bottom: 45px;
+    left: 8px;
+    width: 64px;
+    height: 10px;
+    background: #8A766B;
+    border-radius: 8px 8px 0 0;
+    border: 2px solid #5A4A3F;
+    z-index: 3;
+    transform-origin: bottom right;
+    animation: lid-bounce 1s infinite linear;
+}
+
+.pot-lid::after {
+    content: '';
+    position: absolute;
+    top: -8px;
+    left: 24px;
+    width: 12px;
+    height: 6px;
+    background: #5A4A3F;
+    border-radius: 4px 4px 0 0;
+}
+
+/* Steam rising */
+.pot-steam {
+    position: absolute;
+    top: 5px;
+    left: 20px;
+    width: 40px;
+    height: 30px;
+    display: flex;
+    justify-content: space-around;
+    z-index: 1;
+}
+
+.steam-line {
+    width: 3px;
+    height: 12px;
+    background: rgba(245, 235, 230, 0.4);
+    border-radius: 3px;
+    animation: steam-rise 1.5s infinite linear;
+}
+
+.steam-line:nth-child(2) {
+    animation-delay: 0.5s;
+    height: 18px;
+}
+
+.steam-line:nth-child(3) {
+    animation-delay: 0.9s;
+}
+
+/* Fire below pot */
+.pot-fire {
+    position: absolute;
+    bottom: -5px;
+    left: 20px;
+    width: 40px;
+    height: 10px;
+    display: flex;
+    justify-content: center;
+}
+
+.fire-glow {
+    width: 30px;
+    height: 8px;
+    background: var(--cozy-orange);
+    border-radius: 50%;
+    filter: blur(3px);
+    animation: fire-pulse 0.5s infinite ease-in-out alternate;
+}
+
+.loader-text {
+    font-family: var(--font-heading);
+    font-size: 18px;
+    font-style: italic;
+    color: var(--cozy-amber);
+    margin-top: 12px;
+}
+
+/* Loader Keyframes */
+@keyframes lid-bounce {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    30% { transform: translateY(-3px) rotate(-3deg); }
+    40% { transform: translateY(-1px) rotate(1deg); }
+    50% { transform: translateY(-4px) rotate(-2deg); }
+    80% { transform: translateY(-2px) rotate(0deg); }
+}
+
+@keyframes steam-rise {
+    0% { transform: translateY(15px) scaleY(0.5); opacity: 0; }
+    50% { opacity: 0.6; }
+    100% { transform: translateY(-15px) scaleY(1.2) scaleX(1.5); opacity: 0; }
+}
+
+@keyframes fire-pulse {
+    0% { transform: scaleX(0.8); background: var(--cozy-terracotta); filter: blur(2px); }
+    100% { transform: scaleX(1.2); background: var(--cozy-orange); filter: blur(4px); }
+}
+
+/* ==========================================
+   TOAST ALERTS NOTIFICATIONS STYLING
+   ========================================== */
+
+.toast-container {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 3000;
+    pointer-events: none;
+}
+
+.toast {
+    pointer-events: auto;
+    background: var(--cozy-card-hover);
+    border-left: 4px solid var(--cozy-orange);
+    border-top: 1px solid var(--cozy-card-border);
+    border-bottom: 1px solid var(--cozy-card-border);
+    border-right: 1px solid var(--cozy-card-border);
+    border-radius: 8px;
+    padding: 14px 20px;
+    box-shadow: var(--shadow-strong);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 280px;
+    max-width: 400px;
+    animation: toast-slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    transition: opacity 0.3s, transform 0.3s;
+}
+
+.toast.toast-success {
+    border-left-color: var(--cozy-green);
+}
+
+.toast.toast-success i {
+    color: var(--cozy-green);
+}
+
+.toast.toast-danger {
+    border-left-color: var(--cozy-crimson);
+}
+
+.toast.toast-danger i {
+    color: var(--cozy-crimson);
+}
+
+.toast.toast-info {
+    border-left-color: var(--cozy-amber);
+}
+
+.toast.toast-info i {
+    color: var(--cozy-amber);
+}
+
+.toast i {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.toast-message {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+/* ==========================================
+   COZY FOOTER
+   ========================================== */
+
+.app-footer {
+    border-top: 1px solid var(--cozy-card-border);
+    padding: 24px 0;
+    margin-top: 64px;
+    background: rgba(25, 22, 20, 0.4);
+}
+
+.footer-content {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.footer-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-heading);
+    font-style: italic;
+    color: var(--cozy-amber);
+}
+
+.footer-links i {
+    width: 14px;
+    height: 14px;
+    color: var(--cozy-orange);
+}
+
+/* ==========================================
+   ANIMATIONS & KEYFRAMES
+   ========================================== */
+
+@keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes fade-in-up {
+    from {
+        opacity: 0;
+        transform: translateY(16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes modal-slide-up {
+    from {
+        opacity: 0;
+        transform: translateY(30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes toast-slide-in {
+    from {
+        opacity: 0;
+        transform: translateX(50px) translateY(0);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0) translateY(0);
+    }
+}
+
+@keyframes glow-pulse {
+    0% { filter: drop-shadow(0 0 1px var(--cozy-orange)); }
+    100% { filter: drop-shadow(0 0 8px var(--cozy-amber)); }
+}
+
+.animate-glow {
+    animation: glow-pulse 2s infinite ease-in-out alternate;
+}
+
+/* ==========================================
+   HEARTH AUTH & CONFIGURATION UI STYLES
+   ========================================== */
+
+.auth-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: radial-gradient(circle at center, hsl(24, 15%, 15%) 0%, var(--cozy-bg) 100%);
+    z-index: 2000;
+    display: flex;
+    align-items: flex-start; /* Aligns to start so card doesn't get cut off on mobile */
+    justify-content: center;
+    padding: 40px 16px;      /* Vertical breathing room */
+    overflow-y: auto;        /* Allows scrolling of overlay content */
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.auth-card {
+    background-color: var(--cozy-card);
+    border: 1px solid var(--cozy-card-border);
+    border-radius: 20px;
+    padding: 40px;
+    width: 100%;
+    max-width: 480px;
+    margin: auto;            /* Centers card vertically/horizontally when screen is tall enough */
+    box-shadow: var(--shadow-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    transition: transform var(--transition-normal), opacity var(--transition-normal);
+    position: relative;
+    overflow: hidden;
+}
+
+.auth-card::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(circle, rgba(249, 115, 22, 0.03) 0%, transparent 60%);
+    pointer-events: none;
+}
+
+.auth-card-header {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.auth-logo {
+    width: 96px;
+    height: 96px;
+    object-fit: contain;
+    margin-bottom: 8px;
+}
+
+.auth-card-header h2 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+.auth-card-header p {
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.auth-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--cozy-card-border);
+    margin-bottom: 8px;
+}
+
+.auth-tab-btn {
+    flex: 1;
+    padding: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-align: center;
+    border-bottom: 2px solid transparent;
+    transition: all var(--transition-fast);
+}
+
+.auth-tab-btn:hover {
+    color: var(--text-primary);
+}
+
+.auth-tab-btn.active {
+    color: var(--cozy-orange);
+    border-bottom-color: var(--cozy-orange);
+}
+
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.auth-form .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.auth-form .form-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.auth-form .form-group input {
+    background-color: rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--cozy-card-border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    color: var(--text-primary);
+    font-size: 15px;
+    transition: all var(--transition-fast);
+}
+
+.auth-form .form-group input:focus {
+    border-color: var(--cozy-orange);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+.form-group-row {
+    display: flex;
+    gap: 16px;
+}
+
+.form-group-row .form-group {
+    flex: 1;
+}
+
+.auth-submit-btn {
+    width: 100%;
+    padding: 14px;
+    margin-top: 8px;
+}
+
+.auth-error-alert {
+    background-color: rgba(220, 38, 38, 0.1);
+    border: 1.5px solid rgba(220, 38, 38, 0.2);
+    color: hsl(5, 85%, 65%);
+    padding: 12px 16px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+}
+
+.auth-error-alert i {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+/* Header logout button styling */
+.logout-nav-btn {
+    padding: 8px 14px;
+    font-size: 13px;
+    height: 38px;
+    border-radius: 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--cozy-card-border);
+    color: var(--text-secondary);
+    background: rgba(245, 235, 230, 0.02);
+    transition: all var(--transition-fast);
+}
+
+.logout-nav-btn:hover {
+    color: var(--cozy-crimson);
+    background: rgba(220, 38, 38, 0.08);
+    border-color: rgba(220, 38, 38, 0.2);
+}
+
+.logout-nav-btn i {
+    width: 14px;
+    height: 14px;
+}
+
