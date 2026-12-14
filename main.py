@@ -1,11 +1,18 @@
 import os
+import math
+import random
 import time
 from collections import defaultdict
+import numpy as np
+os.environ["HF_HUB_DISABLE_XET"] = "1"
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 import jwt
 from fastapi import FastAPI, Depends, HTTPException, Security, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel
+from typing import List, Optional
 from dotenv import load_dotenv
 from supabase import create_client, Client
 import uvicorn
@@ -13,6 +20,9 @@ import boto3
 import json
 from decimal import Decimal
 from botocore.exceptions import ClientError
+import faiss
+from huggingface_hub import hf_hub_download
+from sentence_transformers import SentenceTransformer
 
 # Load Environment Variables from .env file
 load_dotenv()
@@ -51,6 +61,33 @@ if AWS_ACCESS_KEY_ID and "your-aws" not in AWS_ACCESS_KEY_ID and DYNAMODB_TABLE_
     except Exception as e:
         print(f"Warning: Failed to connect to DynamoDB: {e}")
 
+# Load SentenceTransformer model (downloads to cache if not local)
+print("Loading sentence embedding model 'all-MiniLM-L6-v2'...")
+model = None
+try:
+    model = SentenceTransformer('all-MiniLM-L6-v2')
+    print("Sentence embedding model loaded successfully.")
+except Exception as e:
+    print(f"Warning: Failed to load sentence embedding model: {e}")
+
+# Download and load FAISS index from Hugging Face Hub
+faiss_index = None
+HF_TOKEN = os.getenv("HF_TOKEN", "")
+INDEX_REPO_ID = os.getenv("INDEX_REPO_ID", "")
+INDEX_FILENAME = os.getenv("INDEX_FILENAME", "recipe_faiss.index")
+
+if HF_TOKEN and INDEX_REPO_ID:
+    try:
+        faiss_index_path = hf_hub_download(
+            repo_id=INDEX_REPO_ID,
+            filename=INDEX_FILENAME,
+            repo_type="dataset",
+            token=HF_TOKEN
+        )
+        faiss_index = faiss.read_index(faiss_index_path, faiss.IO_FLAG_MMAP)
+        faiss_index.nprobe = 64
+    except Exception as e:
+        print(f"Warning: Failed to load FAISS index from Hugging Face: {e}")
 # Initialize FastAPI App
 app = FastAPI(title="Hearth Cooking Assistant Backend API")
 
@@ -148,6 +185,14 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
 
+# Request Validation Schema
+class RecommendRequest(BaseModel):
+    action: str
+    query: Optional[str] = ""
+    inventory: List[str] = []
+    profile: dict = {}
+    history: List[dict] = []
+
 @app.get("/")
 def read_root():
     if os.path.exists("index.html"):
@@ -237,6 +282,301 @@ def build_recipe_response(recipe_id, recipe_data):
         "ingredients": format_ingredients(recipe_data.get("ingredients")),
         "instructions": [format_directions(recipe_data.get("directions"))]
     }
+
+
+def normalize_ner_word(word: str) -> str:
+    """
+    Helper function to normalize words by converting to lowercase, stripping whitespace,
+    and removing trailing plural suffixes ('s', 'es', 'ies') to improve NER matching consistency.
+    """
+    word = word.lower().strip()
+    if word.endswith("ies"):
+        return word[:-3] + "y"
+    elif word.endswith("es"):
+        return word[:-2]
+    elif word.endswith("s"):
+        return word[:-1]
+    return word
+
+
+# HYBRID SEARCH: Semantic FAISS + Weighted NER Scoring
+def get_best_hybrid_recipe(
+    query_text: str,
+    required_keywords: list,
+    random_sample: bool = False
+) -> dict:
+    """
+    Hybrid retrieval pipeline that combines dense vector search with weighted
+    NER scoring on the Named Entity Recognition metadata column.
+
+    Scoring system (0.0 to ~1.0 combined):
+        - Semantic score (0 to 0.5): FAISS cosine similarity divided by 2.
+        - NER score (0 to ~0.5):     sigmoid(match_count) - 0.5
+          where sigmoid(x) = 1 / (1 + e^(-x)).
+          0 matches → 0.0, more matches → approaches 0.5 asymptotically.
+
+    Steps:
+        1. Encode query_text into a dense vector using SentenceTransformer.
+        2. Over-fetch top 50 nearest neighbors from the FAISS index.
+        3. For each candidate, fetch metadata from DynamoDB by integer ID.
+        4. Parse the NER column and count keyword matches.
+        5. Compute combined_score = semantic_score + ner_score.
+        6. Sort all scored candidates by combined_score descending.
+        7. Return the highest-scoring recipe, or None if no candidates exist.
+
+    Args:
+        query_text:         The semantic search query string.
+        required_keywords:  List of keyword strings that should appear in the NER column.
+
+    Returns:
+        A single recipe metadata dict, or None if no match passes the filter.
+    """
+    if faiss_index is None or model is None:
+        print("[HYBRID] FAISS index or embedding model not loaded. Cannot perform search.")
+        return None
+
+    if dynamodb_table is None:
+        print("[HYBRID] DynamoDB table not connected. Cannot fetch metadata.")
+        return None
+
+    # Step 1: Encode query into dense vector
+    query_vector = model.encode([query_text], convert_to_numpy=True).astype("float32")
+
+    # Step 2: Over-fetch top 20 semantic candidates from FAISS
+    k = 20
+    distances, indices = faiss_index.search(query_vector, k)
+    candidate_ids = indices[0]
+    candidate_distances = distances[0]
+
+    # Normalize required keywords for NER comparison (lowercase & singularized)
+    required_normalized = []
+    for kw in required_keywords:
+        kw_clean = kw.strip()
+        if kw_clean:
+            normalized_parts = [normalize_ner_word(w) for w in kw_clean.split()]
+            required_normalized.append(" ".join(normalized_parts))
+    total_keywords = len(required_normalized)
+
+    # Filter out invalid candidate IDs before fetching to query in batch
+    valid_ids = [int(fid) for fid in candidate_ids if int(fid) >= 0]
+
+    # Batch-fetch all candidates in a single parallel DynamoDB request to minimize network latency
+    recipe_map = {}
+    if valid_ids and dynamodb_table is not None:
+        try:
+            response = dynamodb.batch_get_item(
+                RequestItems={
+                    DYNAMODB_TABLE_NAME: {
+                        'Keys': [{DYNAMODB_PARTITION_KEY: rid} for rid in valid_ids]
+                    }
+                }
+            )
+            items = response.get('Responses', {}).get(DYNAMODB_TABLE_NAME, [])
+            recipe_map = {int(item[DYNAMODB_PARTITION_KEY]): item for item in items}
+        except Exception as e:
+            print(f"Warning: Failed to batch-fetch recipe metadata from DynamoDB: {e}")
+
+    scored_recipes = []
+
+    # Step 3-5: Iterate, score, and rank all successfully retrieved candidates
+    for rank, faiss_id in enumerate(candidate_ids):
+        recipe_id = int(faiss_id)
+
+        # Skip invalid FAISS indices (e.g., -1 for empty slots)
+        if recipe_id < 0:
+            continue
+
+
+        # Retrieve deserialized recipe metadata from batch-fetch map
+        recipe_data = recipe_map.get(recipe_id)
+        if not recipe_data:
+            continue
+
+
+        # Semantic score: normalize FAISS similarity (0-1) to (0-0.5)
+        raw_similarity = float(candidate_distances[rank])
+        semantic_score = min(max(raw_similarity, 0.0), 1.0) / 2.0  # clamp then halve
+
+        # NER score: sigmoid(match_count) - 0.5 (range: 0 to 0.5)
+        ner_score = 0.0
+        match_count = 0
+        matching_ingredients = []
+
+        if total_keywords > 0:
+            # Parse the stringified NER column into a native Python list
+            ner_raw = recipe_data.get("NER", "[]")
+            ner_list = parse_json_array_column(ner_raw)
+            # Normalize each element in the NER list (e.g. "tomatoes" -> "tomato")
+            ner_normalized_list = []
+            for item in ner_list:
+                item_parts = [normalize_ner_word(w) for w in item.split()]
+                ner_normalized_list.append(" ".join(item_parts))
+            ner_block = " ".join(ner_normalized_list)
+
+            matching_ingredients = [kw for kw in required_normalized if kw in ner_block]
+            match_count = len(matching_ingredients)
+
+            # Sigmoid: 1/(1+e^(-x)) outputs 0.5–1.0 for x≥0, subtract 0.5 → 0 to ~0.5
+            ner_score = (1.0 / (1.0 + math.exp(-match_count))) - 0.5
+
+        combined_score = semantic_score + ner_score
+
+        scored_recipes.append({
+            "recipe_id": recipe_id,
+            "recipe_data": recipe_data,
+            "rank": rank,
+            "distance": raw_similarity,
+            "match_count": match_count,
+            "matched_ingredients": matching_ingredients,
+            "semantic_score": semantic_score,
+            "ner_score": ner_score,
+            "combined_score": combined_score
+        })
+
+    if not scored_recipes:
+        return None
+
+    # Step 6: Sort by combined_score descending (highest wins)
+    scored_recipes.sort(key=lambda x: -x["combined_score"])
+
+    # Choose the recipe: pick randomly from top 5 for recommendation, or pick the best for search
+    if random_sample:
+        best = random.choice(scored_recipes[:5])
+    else:
+        best = scored_recipes[0]
+    return {
+        "recipe_id": best["recipe_id"],
+        "recipe_data": best["recipe_data"],
+        "rank": best["rank"],
+        "distance": best["distance"],
+        "match_count": best["match_count"],
+        "matched_ingredients": best["matched_ingredients"]
+    }
+
+
+# POST /recommend — Main recommendation endpoint
+@app.post("/recommend", dependencies=[Depends(recipe_limiter)])
+async def recommend(request: RecommendRequest, user: dict = Depends(get_current_user)):
+
+    # Determine query text and required keywords based on action type
+    query_text = ""
+    required_keywords = []
+    random_sample = False
+
+    if request.action == "search":
+        query_text = request.query or ""
+        # Extract individual ingredient keywords by splitting on commas and spaces,
+        # then filter out common filler words that aren't actual ingredients
+        filler_words = {"i", "have", "a", "an", "the", "some", "with", "and", "or",
+                        "of", "for", "my", "me", "want", "need", "like", "make",
+                        "recipe", "recipes", "using", "use", "cook", "cooking",
+                        "food", "dish", "meal", "please", "can", "you", "give"}
+        import re
+        raw_tokens = re.split(r"[,\s]+", query_text.strip())
+        required_keywords = [tok.strip() for tok in raw_tokens
+                             if tok.strip() and tok.strip().lower() not in filler_words]
+    elif request.action == "inventory":
+        # Use all inventory item names as the semantic query text
+        query_text = " ".join(request.inventory)
+        # Also use them as NER keywords for scoring
+        required_keywords = [item.strip().lower() for item in request.inventory if item.strip()]
+        random_sample = True
+    elif request.action == "preference":
+        # --- Preference: find recipes similar to user's highly-rated history ---
+        high_rated = []
+        for h in request.history:
+            rid_str = str(h.get("recipe_id", ""))
+            if rid_str.isdigit() and h.get("rating", 0) >= 4:
+                high_rated.append(h)
+
+        if high_rated and faiss_index is not None:
+            # Pick a highly-rated recipe as the seed on a probability basis:
+            # start with 1, if rating is 5 multiply by 1, if rating is 4 multiply by 0.6
+            seed_weights = []
+            for h in high_rated:
+                rating = h.get("rating", 0)
+                if rating == 5:
+                    seed_weights.append(1.0)
+                elif rating == 4:
+                    seed_weights.append(0.6)
+                else:
+                    seed_weights.append(1.0)
+
+            seed = random.choices(high_rated, weights=seed_weights, k=1)[0]
+            seed_id = int(seed["recipe_id"])
+
+            try:
+                # Reconstruct the seed recipe's dense vector from the FAISS index
+                seed_vector = faiss_index.reconstruct(seed_id).reshape(1, -1).astype("float32")
+
+                # Find the 6 closest recipes (seed + 5 closest neighbors)
+                distances, indices = faiss_index.search(seed_vector, 6)
+                neighbor_ids = [int(idx) for idx in indices[0] if int(idx) != seed_id and int(idx) >= 0]
+
+                if neighbor_ids:
+                    # Initialize weights to 1.0, if it is an old recipe (already in history) multiply by 0.3
+                    history_ids = {int(h["recipe_id"]) for h in request.history if str(h.get("recipe_id", "")).isdigit()}
+                    neighbor_weights = []
+                    for nid in neighbor_ids:
+                        w = 1.0
+                        if nid in history_ids:
+                            w *= 0.3
+                        neighbor_weights.append(w)
+
+                    # Pick exactly ONE neighbor ID based on these probability weights
+                    chosen_id = random.choices(neighbor_ids, weights=neighbor_weights, k=1)[0]
+
+                    # THEN fetch metadata from DynamoDB for that chosen ID
+                    if dynamodb_table is not None:
+                        response = dynamodb_table.get_item(Key={DYNAMODB_PARTITION_KEY: chosen_id})
+                        recipe_data = response.get("Item")
+
+                        if recipe_data:
+                            recipe = build_recipe_response(chosen_id, recipe_data)
+                            return {"recipe": recipe}
+            except Exception:
+                pass  # FAISS reconstruct/search error, fall through to semantic search
+
+        # Fallback: semantic search with profile-based query
+        profile = request.profile or {}
+        parts = []
+        if profile.get("country"):
+            parts.append(f"cuisine from {profile.get('country')}")
+        if profile.get("age"):
+            parts.append(f"suitable for age {profile.get('age')}")
+        query_text = " ".join(parts) or "comfort food"
+        required_keywords = []
+        random_sample = True
+    else:
+        query_text = request.query or "comfort food"
+
+    if not query_text.strip():
+        query_text = "comfort food"
+
+    # Run the hybrid search pipeline
+    hybrid_result = get_best_hybrid_recipe(
+        query_text,
+        required_keywords,
+        random_sample=random_sample
+    )
+
+    if hybrid_result:
+        recipe_id = hybrid_result["recipe_id"]
+        recipe_data = hybrid_result["recipe_data"]
+        recipe = build_recipe_response(recipe_id, recipe_data)
+
+        # Return raw directions immediately (will stream humanization in the frontend)
+        # raw_directions = recipe["instructions"][0] if recipe["instructions"] else ""
+        # humanized = humanize_directions(raw_directions, recipe["title"], query_text)
+        # recipe["instructions"] = [humanized]
+
+        return {"recipe": recipe}
+
+    # If hybrid search returned None, the query had no keyword-matching recipes in the top 20
+    raise HTTPException(
+        status_code=404,
+        detail="No recipe found matching your keywords in the top 20 semantic results. Try broader search terms."
+    )
 
 
 # GET /recipe/{recipe_id} — Fetch single recipe by ID
