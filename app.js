@@ -173,6 +173,83 @@ document.addEventListener("DOMContentLoaded", () => {
     const logoutProfileBtn = document.getElementById("logout-profile-btn");
     if (logoutProfileBtn) logoutProfileBtn.addEventListener("click", handleLogout);
 
+    // --- HOME TAB CONTROLS ---
+
+    // Recommender Input Toggle Close on document click
+    document.addEventListener("click", (e) => {
+        const wrapper = document.querySelector(".recommend-btn-wrapper");
+        if (wrapper && !wrapper.contains(e.target)) {
+            wrapper.classList.remove("active");
+        }
+    });
+
+    // Input text clear button toggle
+    const searchInput = document.getElementById("ingredients-search");
+    const clearSearchBtn = document.getElementById("clear-search-btn");
+
+    searchInput.addEventListener("input", () => {
+        if (searchInput.value.trim().length > 0) {
+            clearSearchBtn.style.display = "flex";
+        } else {
+            clearSearchBtn.style.display = "none";
+        }
+    });
+
+    clearSearchBtn.addEventListener("click", () => {
+        searchInput.value = "";
+        clearSearchBtn.style.display = "none";
+        searchInput.focus();
+    });
+
+    // Enter Button click triggers search directly
+    const searchEnterBtn = document.getElementById("search-enter-btn");
+    searchEnterBtn.addEventListener("click", () => {
+        handleRecommendation("search");
+    });
+    searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            handleRecommendation("search");
+        }
+    });
+
+    // Toggle options menu
+    const recommendTrigger = document.getElementById("recommend-trigger");
+    recommendTrigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wrapper = document.querySelector(".recommend-btn-wrapper");
+        wrapper.classList.toggle("active");
+    });
+
+    // Dropdown Item Selection
+    const menuItems = document.querySelectorAll(".recommend-options-menu .menu-item");
+    menuItems.forEach(item => {
+        item.addEventListener("click", (e) => {
+            const action = item.getAttribute("data-action");
+            document.querySelector(".recommend-btn-wrapper").classList.remove("active");
+            handleRecommendation(action);
+        });
+    });
+
+    // --- HISTORY TAB CONTROLS ---
+    // History search filter
+    const searchHistoryInput = document.getElementById("search-history-input");
+    searchHistoryInput.addEventListener("input", () => {
+        renderFullHistory(searchHistoryInput.value);
+    });
+
+    // --- MODAL CONTROLS ---
+    const modal = document.getElementById("recipe-detail-modal");
+    const modalCloseTrigger = document.getElementById("modal-close-trigger");
+
+    modalCloseTrigger.addEventListener("click", () => {
+        modal.style.display = "none";
+    });
+
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) {
+            modal.style.display = "none";
+        }
+    });
 });
 
 
@@ -207,7 +284,9 @@ function switchTab(tabName) {
     }
 
     // Sync states if needed on tab click
-    if (tabName === "profile") {
+    if (tabName === "history") {
+        renderFullHistory();
+    } else if (tabName === "profile") {
         syncProfileFormAndStats();
     }
 }
@@ -252,6 +331,526 @@ function syncProfileFormAndStats() {
     if (emailInput) emailInput.value = HearthState.profile.email || "";
     if (ageInput) ageInput.value = HearthState.profile.age || 28;
     if (countryInput) countryInput.value = HearthState.profile.country || "";
+}
+
+// --- RECOMMENDATION CORE ENGINE LOGIC ---
+async function handleRecommendation(actionType) {
+    const inputVal = document.getElementById("ingredients-search").value.trim();
+    const loader = document.getElementById("recipe-loader");
+    const statusText = document.getElementById("loader-status-text");
+    const resultContainer = document.getElementById("recipe-result-container");
+
+    // 1. INPUT VALIDATION CHECK
+    if (actionType === "search" && !inputVal) {
+        showToast("Please type some ingredients in the search bar first!", "info");
+        return;
+    }
+
+    if (actionType === "inventory" && HearthState.inventory.length === 0) {
+        showToast("Your pantry inventory is empty. Add items first!", "danger");
+        switchTab("inventory");
+        return;
+    }
+
+    // 2. RUN SIMULATED LOADER
+    resultContainer.style.display = "none";
+    loader.style.display = "flex";
+
+    const loadingStates = [
+        "Sifting flour...",
+        "Chopping herbs...",
+        "Preheating the hearth...",
+        "Simmering spices...",
+        "Stirring the broth...",
+        "Plating with love..."
+    ];
+    let stateIdx = 0;
+    statusText.textContent = loadingStates[0];
+
+    const stateInterval = setInterval(() => {
+        stateIdx = (stateIdx + 1) % loadingStates.length;
+        statusText.textContent = loadingStates[stateIdx];
+    }, 300);
+
+    // 3. FETCH RECOMMENDATION FROM BACKEND (required — no client-side fallback)
+    let recommended = null;
+    let fetchError = null;
+    try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        const token = session ? session.access_token : "";
+
+        // 60-second timeout via AbortController (increased for large LLM responses)
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+        const response = await fetch("/recommend", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": token ? `Bearer ${token}` : ""
+            },
+            body: JSON.stringify({
+                action: actionType,
+                query: inputVal,
+                inventory: HearthState.inventory,
+                profile: HearthState.profile,
+                history: HearthState.history.map(h => ({ recipe_id: h.recipeId, rating: h.rating }))
+            }),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+            const data = await response.json();
+            recommended = data.recipe;
+        } else {
+            // Parse the backend error detail for a user-friendly message
+            try {
+                const errData = await response.json();
+                fetchError = errData.detail || `Server returned status ${response.status}`;
+            } catch {
+                fetchError = `Server returned status ${response.status}: ${response.statusText}`;
+            }
+        }
+    } catch (apiErr) {
+        if (apiErr.name === "AbortError") {
+            fetchError = "Request timed out after 15 seconds. Please ensure the backend server is running.";
+        } else {
+            fetchError = `Could not reach the recommendation server: ${apiErr.message}`;
+        }
+        console.error("Backend recommendation fetch failed:", apiErr);
+    }
+
+    clearInterval(stateInterval);
+    loader.style.display = "none";
+
+    if (recommended) {
+        HearthState.currentRecommendedRecipe = recommended;
+        renderRecommendationResult(recommended);
+
+    } else {
+        showToast(fetchError || "Failed to get a recommendation from the server. Please try again.", "danger");
+    }
+}
+
+// Render dynamic recommended recipe // Render dynamic recommended recipe layout
+function renderRecommendationResult(recipe) {
+    const container = document.getElementById("recipe-result-container");
+    if (!container) return;
+
+    // Check which items are in pantry
+    const formattedIngredientsListHTML = recipe.ingredients.map(ing => {
+        const cleanIng = cleanIngredientString(ing);
+        const hasIngredient = HearthState.inventory.some(invItem => {
+            const cleanInv = cleanIngredientString(invItem);
+            return cleanIng.includes(cleanInv) || cleanInv.includes(cleanIng);
+        });
+
+        const checkedAttr = hasIngredient ? "checked" : "";
+        const labelClass = hasIngredient ? 'class="matching-indicator"' : "";
+        const badge = hasIngredient ? '<span class="matching-badge">in pantry</span>' : "";
+
+        return `
+            <label class="ingredient-check-item">
+                <input type="checkbox" ${checkedAttr}>
+                <span class="custom-box"></span>
+                <span ${labelClass}>${ing}${badge}</span>
+            </label>
+        `;
+    }).join("");
+
+    const directionsProse = `<p class="recipe-directions-prose">${recipe.instructions.map(inst => inst.replace(/\n/g, "<br>")).join("<br><br>")}</p>`;
+
+    // Look up how many times this has been cooked in history and what the last rating was
+    const historyEntries = HearthState.history.filter(h => h.recipeId === recipe.id);
+    const timesCooked = historyEntries.length;
+    const lastRating = timesCooked > 0 ? historyEntries[0].rating : 0;
+
+    const historyText = timesCooked > 0
+        ? `<i data-lucide="cookie"></i> You've cooked this ${timesCooked} time${timesCooked !== 1 ? 's' : ''}`
+        : `<i data-lucide="info"></i> First time cooking this recipe!`;
+
+    // Render 5 stars, highlighting based on last rating
+    const starsHTML = [1, 2, 3, 4, 5].map(val => {
+        const selectedClass = val <= lastRating ? "selected" : "";
+        return `<i data-lucide="star" class="star-icon ${selectedClass}" data-val="${val}" title="Rate ${val} Star${val !== 1 ? 's' : ''}"></i>`;
+    }).join("");
+
+    container.innerHTML = `
+        <div class="recipe-display-card">
+            <button class="card-close-btn" id="close-result-card-btn" title="Close Card">
+                <i data-lucide="x"></i>
+            </button>
+            
+            <div class="recipe-header">
+                <div class="recipe-title-meta">
+                    <span class="recipe-cuisine-tag">${recipe.cuisine}</span>
+                    <h2 style="margin-top: 8px;">${recipe.title}</h2>
+                </div>
+            </div>
+
+            <div class="recipe-layout-columns">
+                <div class="recipe-left">
+                    <h3><i data-lucide="book-open"></i> Directions</h3>
+                    <div class="recipe-directions-prose-container">
+                        ${directionsProse}
+                    </div>
+                </div>
+                <div class="recipe-right">
+                    <h3><i data-lucide="shopping-bag"></i> Ingredients</h3>
+                    <div class="recipe-ingredients-list">
+                        ${formattedIngredientsListHTML}
+                    </div>
+                </div>
+            </div>
+
+            <div class="recipe-actions">
+                <span class="recipe-cook-count-hint">
+                    ${historyText}
+                </span>
+                <div class="star-rating-container">
+                    <span class="star-rating-label" style="opacity: 0.85; font-size: 12px; margin-right: 8px;">(Rate this recipe to save it to your history)</span>
+                    ${starsHTML}
+                </div>
+            </div>
+        </div>
+    `;
+
+    container.style.display = "block";
+    lucide.createIcons();
+
+    // Hook up Close button
+    document.getElementById("close-result-card-btn").addEventListener("click", () => {
+        container.style.display = "none";
+    });
+
+    // Hook up Star ratings via event delegation on the container.
+    // This survives DOM node replacement by lucide.createIcons() after tab switches.
+    const starContainer = container.querySelector(".star-rating-container");
+    if (starContainer) {
+        starContainer.addEventListener("mouseover", (e) => {
+            const starEl = e.target.closest("[data-val]");
+            if (!starEl) return;
+            const val = parseInt(starEl.getAttribute("data-val"));
+            const allStars = starContainer.querySelectorAll("[data-val]");
+            allStars.forEach(s => {
+                const sVal = parseInt(s.getAttribute("data-val"));
+                // Remove 'selected' during hover so lower ratings preview correctly
+                s.classList.remove("selected");
+                if (sVal <= val) {
+                    s.classList.add("hovered");
+                } else {
+                    s.classList.remove("hovered");
+                }
+            });
+        });
+
+        starContainer.addEventListener("mouseout", () => {
+            const allStars = starContainer.querySelectorAll("[data-val]");
+            allStars.forEach(s => {
+                s.classList.remove("hovered");
+                // Restore 'selected' based on the stored lastRating
+                const sVal = parseInt(s.getAttribute("data-val"));
+                const historyEntries = HearthState.history.filter(h => h.recipeId === recipe.id);
+                const currentRating = historyEntries.length > 0 ? historyEntries[0].rating : 0;
+                if (sVal <= currentRating) {
+                    s.classList.add("selected");
+                } else {
+                    s.classList.remove("selected");
+                }
+            });
+        });
+
+        starContainer.addEventListener("click", (e) => {
+            const starEl = e.target.closest("[data-val]");
+            if (!starEl) return;
+            const val = parseInt(starEl.getAttribute("data-val"));
+            markRecipeAsCooked(recipe, val);
+        });
+    }
+
+    // Scroll smoothly to results
+    container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// Mark cooked, run particles explosion, save to database
+async function markRecipeAsCooked(recipe, rating) {
+    try {
+        const { data, error } = await supabaseClient
+            .from("history")
+            .insert([{
+                user_id: HearthState.currentUserDbId,
+                recipe_id: recipe.id,
+                recipe_title: recipe.title,
+                user_rating: rating
+            }])
+            .select();
+
+        if (error) throw error;
+
+        const inserted = data[0];
+        const historyItem = {
+            id: "hist-" + inserted.history_id,
+            recipeId: recipe.id,
+            recipeTitle: recipe.title,
+            cuisine: recipe.cuisine,
+            prepTime: recipe.prepTime,
+            difficulty: recipe.difficulty,
+            rating: rating,
+            cookedAt: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        };
+
+        HearthState.history.unshift(historyItem);
+        renderRecentHistory();
+        renderFullHistory();
+        syncProfileFormAndStats();
+
+        triggerCozyFlameConfetti();
+        renderRecommendationResult(recipe); // Re-renders to update times cooked
+        showToast(`Warmed up the kitchen! Rated ${rating} stars and saved to History.`, "success");
+    } catch (err) {
+        console.error("Error saving history item:", err);
+        showToast("Failed to save rating to history", "danger");
+    }
+}
+
+// Cozy sparks/embers explosion effect on mark cooked
+function triggerCozyFlameConfetti() {
+    const parent = document.body;
+    const colors = ["#F97316", "#F59E0B", "#DC2626", "#F5EBE6"];
+
+    for (let i = 0; i < 35; i++) {
+        const span = document.createElement("span");
+        span.style.position = "fixed";
+        span.style.zIndex = "4000";
+        span.style.width = Math.random() * 8 + 4 + "px";
+        span.style.height = span.style.width;
+        span.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+        span.style.borderRadius = "50%";
+        span.style.pointerEvents = "none";
+
+        // Spawn around center screen or cursor
+        const left = window.innerWidth / 2 + (Math.random() - 0.5) * 100;
+        const top = window.innerHeight / 2 + (Math.random() - 0.5) * 100;
+
+        span.style.left = left + "px";
+        span.style.top = top + "px";
+
+        // Velocity direction vectors
+        const dx = (Math.random() - 0.5) * 400;
+        const dy = (Math.random() - 0.8) * 400; // float upwards mostly
+
+        parent.appendChild(span);
+
+        // Animate
+        const animation = span.animate([
+            { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(0.2)`, opacity: 0 }
+        ], {
+            duration: 1000 + Math.random() * 500,
+            easing: 'cubic-bezier(0.1, 0.8, 0.25, 1)'
+        });
+
+        animation.onfinish = () => span.remove();
+    }
+}
+
+// Render cooked recently on Home tab (Max 3 items)
+function renderRecentHistory() {
+    const container = document.getElementById("recent-history-container");
+    if (!container) return;
+
+    if (HearthState.history.length === 0) {
+        container.innerHTML = `
+            <div class="empty-history-card">
+                <i data-lucide="cookie" class="empty-icon"></i>
+                <p class="empty-title">No history yet</p>
+                <p class="empty-sub">Your cooked recipes will appear here. Let's simmer your first dish!</p>
+            </div>
+        `;
+    } else {
+        container.innerHTML = "";
+
+        // Render up to 3 elements
+        const recent = HearthState.history.slice(0, 3);
+        recent.forEach(hist => {
+            const card = document.createElement("div");
+            card.className = "recipe-compact-card";
+            const starsStr = "★".repeat(hist.rating || 5) + "☆".repeat(5 - (hist.rating || 5));
+            card.innerHTML = `
+                <div class="compact-card-top">
+                    <div class="compact-card-meta">
+                        <span class="recipe-cuisine-tag">${hist.cuisine}</span>
+                        <span class="compact-card-cooked-date">${hist.cookedAt}</span>
+                    </div>
+                    <h3 class="compact-card-title">${hist.recipeTitle}</h3>
+                </div>
+                <div class="compact-card-footer">
+                    <span class="compact-card-rating" style="color: var(--cozy-amber);">${starsStr}</span>
+                    <span>Cooked</span>
+                </div>
+            `;
+
+            // Wire click to view detailed recipe
+            card.addEventListener("click", () => {
+                openRecipeDetailsInModal(hist.recipeId);
+            });
+
+            container.appendChild(card);
+        });
+    }
+
+    lucide.createIcons();
+}
+
+// Render full history grid in History tab
+function renderFullHistory(filterText = "") {
+    const grid = document.getElementById("full-history-grid");
+    const emptyState = document.getElementById("history-empty-state");
+    const clearBtn = document.getElementById("clear-all-history-btn");
+
+    if (!grid || !emptyState) return;
+
+    // Filter list
+    const filtered = HearthState.history.filter(item => {
+        return item.recipeTitle.toLowerCase().includes(filterText.toLowerCase());
+    });
+
+    if (HearthState.history.length === 0) {
+        grid.innerHTML = "";
+        grid.style.display = "none";
+        emptyState.style.display = "block";
+        clearBtn.style.display = "none";
+    } else if (filtered.length === 0) {
+        grid.innerHTML = `
+            <div class="empty-history-state" style="max-width: 100%;">
+                <i data-lucide="search-slash" class="large-empty-icon"></i>
+                <h2>No matches found</h2>
+                <p>We couldn't find any recipes in your history matching "${filterText}".</p>
+            </div>
+        `;
+        grid.style.display = "block";
+        emptyState.style.display = "none";
+        clearBtn.style.display = "inline-flex";
+    } else {
+        grid.innerHTML = "";
+        grid.style.display = "grid";
+        emptyState.style.display = "none";
+        clearBtn.style.display = "inline-flex";
+
+        filtered.forEach(hist => {
+            const card = document.createElement("div");
+            card.className = "recipe-compact-card";
+            const starsStr = "★".repeat(hist.rating || 5) + "☆".repeat(5 - (hist.rating || 5));
+            card.innerHTML = `
+                <div class="compact-card-top">
+                    <div class="compact-card-meta">
+                        <span class="recipe-cuisine-tag">${hist.cuisine}</span>
+                        <span class="compact-card-cooked-date">${hist.cookedAt}</span>
+                    </div>
+                    <h3 class="compact-card-title">${hist.recipeTitle}</h3>
+                </div>
+                <div class="compact-card-footer">
+                    <span class="compact-card-rating" style="color: var(--cozy-amber);">${starsStr}</span>
+                    <span>Cooked</span>
+                </div>
+            `;
+
+            // click event to view details
+            card.addEventListener("click", () => {
+                openRecipeDetailsInModal(hist.recipeId);
+            });
+
+            grid.appendChild(card);
+        });
+    }
+
+    lucide.createIcons();
+}
+
+// Open Recipe Detail Dialog Modal
+async function openRecipeDetailsInModal(recipeId) {
+    const modal = document.getElementById("recipe-detail-modal");
+    const modalBody = document.getElementById("modal-recipe-body");
+    if (!modalBody) return;
+
+    let recipe = null;
+
+    // Show loading state in modal while retrieving from backend
+    modalBody.innerHTML = `
+        <div class="modal-header-image" style="display: flex; justify-content: center; align-items: center; min-height: 100px;">
+            <i data-lucide="loader" class="animate-spin" style="width:48px; height:48px; color:var(--cozy-orange);"></i>
+        </div>
+        <div style="text-align:center; margin-top:16px;">
+            <p style="font-family: var(--font-fancy); color: var(--text-secondary);">Retrieving recipe details from the hearth...</p>
+        </div>
+    `;
+    modal.style.display = "flex";
+    lucide.createIcons();
+
+    try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        const token = session ? session.access_token : "";
+
+        const response = await fetch(`/recipe/${recipeId}`, {
+            headers: {
+                "Authorization": token ? `Bearer ${token}` : ""
+            }
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            recipe = data.recipe;
+        } else {
+            console.error("Failed to fetch recipe metadata:", response.statusText);
+        }
+    } catch (err) {
+        console.error("Error fetching recipe from server:", err);
+    }
+
+    if (!recipe) {
+        showToast("Could not retrieve recipe details from database.", "danger");
+        modal.style.display = "none";
+        return;
+    }
+
+    const formattedIngredientsListHTML = recipe.ingredients.map(ing => `
+        <li style="font-size:14px; margin-bottom:8px; list-style-type:square; color:var(--cozy-orange);">
+            <span style="color:var(--text-primary);">${ing}</span>
+        </li>
+    `).join("");
+
+    const directionsProse = `<p class="recipe-directions-prose">${recipe.instructions.map(inst => inst.replace(/\n/g, "<br>")).join("<br><br>")}</p>`;
+
+    modalBody.innerHTML = `
+        <div class="modal-header-image">
+            <img src="/assets/fireplace.png" style="width:64px; height:64px; object-fit:contain;" class="animate-glow" alt="Hearth Fireplace">
+        </div>
+        
+        <div class="recipe-title-meta" style="margin-bottom: 24px;">
+            <span class="recipe-cuisine-tag">${recipe.cuisine}</span>
+            <h1 style="font-size: 32px; margin-top:8px; margin-bottom: 12px;">${recipe.title}</h1>
+        </div>
+
+        <div class="recipe-layout-columns" style="border-top: 1px solid var(--cozy-card-border); padding-top:24px;">
+            <div class="recipe-left">
+                <h3><i data-lucide="book-open"></i> Directions</h3>
+                <div class="recipe-directions-prose-container">
+                    ${directionsProse}
+                </div>
+            </div>
+            <div class="recipe-right">
+                <h3><i data-lucide="shopping-bag"></i> Ingredients</h3>
+                <ul style="padding-left: 18px; margin-bottom: 20px;">
+                    ${formattedIngredientsListHTML}
+                </ul>
+            </div>
+        </div>
+    `;
+
+    modal.style.display = "flex";
+    lucide.createIcons();
 }
 
 /* ==========================================
@@ -598,6 +1197,8 @@ async function loadUserData(authUser) {
         // Toggle UI updates
         hideAuthOverlay();
         syncProfileFormAndStats();
+        renderRecentHistory();
+        renderFullHistory();
 
     } catch (err) {
         console.error("Error loading user data:", err);
