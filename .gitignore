@@ -1,0 +1,19 @@
+# Python Environments & Cache
+__pycache__/
+venv/
+.venv/
+
+# Environments and Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Large Files & Data
+recipe_faiss.index
+*.db
+*.sqlite
+
+# IDE & OS
+.vscode/
+.DS_Store
