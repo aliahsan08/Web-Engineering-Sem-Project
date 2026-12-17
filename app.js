@@ -230,7 +230,45 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
+    // --- INVENTORY TAB CONTROLS ---
+    const addInvBtn = document.getElementById("add-inventory-btn");
+    const invInput = document.getElementById("inventory-item-input");
+    const clearAllInvBtn = document.getElementById("clear-all-inventory-btn");
+    const invCookBtn = document.getElementById("inventory-cook-btn");
+
+    // Add ingredient
+    addInvBtn.addEventListener("click", addIngredientFromInput);
+    invInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") addIngredientFromInput();
+    });
+
+    // Clear all inventory
+    clearAllInvBtn.addEventListener("click", clearAllInventory);
+
+    // Quick cook button from inventory
+    invCookBtn.addEventListener("click", () => {
+        switchTab("home");
+        handleRecommendation("inventory");
+    });
+
+    // --- PROFILE TAB CONTROLS ---
+    const prefForm = document.getElementById("preferences-form");
+    prefForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+
+        // Save Details
+        const nameInput = document.getElementById("profile-name-input").value.trim();
+        const emailInput = document.getElementById("profile-email-input").value.trim();
+        const ageInput = parseInt(document.getElementById("profile-age-input").value) || 28;
+        const countryInput = document.getElementById("profile-country-input").value.trim();
+
+        saveProfileDetails(nameInput, emailInput, ageInput, countryInput);
+    });
+
     // --- HISTORY TAB CONTROLS ---
+    const clearAllHistoryBtn = document.getElementById("clear-all-history-btn");
+    clearAllHistoryBtn.addEventListener("click", clearAllHistory);
+
     // History search filter
     const searchHistoryInput = document.getElementById("search-history-input");
     searchHistoryInput.addEventListener("input", () => {
@@ -251,7 +289,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 });
-
 
 /* ==========================================
    HEARTH INTERFACE VIEW ACTIONS
@@ -286,6 +323,8 @@ function switchTab(tabName) {
     // Sync states if needed on tab click
     if (tabName === "history") {
         renderFullHistory();
+    } else if (tabName === "inventory") {
+        renderInventoryPills();
     } else if (tabName === "profile") {
         syncProfileFormAndStats();
     }
@@ -303,6 +342,65 @@ function setCozyGreeting() {
     else if (hour < 17) message = "Good afternoon, Chef";
 
     greetingSpan.textContent = message;
+}
+
+// Render inventory tags
+function renderInventoryPills() {
+    const list = document.getElementById("inventory-pills-list");
+    const countText = document.getElementById("inventory-count-text");
+    const actionCard = document.getElementById("inventory-action-card");
+    const emptyState = document.getElementById("inventory-empty-state");
+
+    if (!list || !emptyState) return;
+
+    // Update count text
+    const count = HearthState.inventory.length;
+    countText.textContent = `${count} ingredient${count !== 1 ? 's' : ''} in pantry`;
+
+    // Show/hide action cards and empty states
+    if (count > 0) {
+        actionCard.style.display = "flex";
+        emptyState.style.display = "none";
+        list.style.display = "flex";
+    } else {
+        actionCard.style.display = "none";
+        emptyState.style.display = "block";
+        list.style.display = "none";
+    }
+
+    // Clear and build pills list
+    list.innerHTML = "";
+    if (count > 0) {
+        HearthState.inventory.forEach(item => {
+            const pill = document.createElement("div");
+            pill.className = "ingredient-pill";
+            pill.innerHTML = `
+                <span>${item}</span>
+                <button class="delete-pill-btn" data-ingredient="${item}" title="Remove">
+                    <i data-lucide="x"></i>
+                </button>
+            `;
+
+            // Wire up delete event
+            pill.querySelector(".delete-pill-btn").addEventListener("click", () => {
+                removeIngredient(item);
+            });
+
+            list.appendChild(pill);
+        });
+    }
+
+    lucide.createIcons();
+}
+
+// Add inventory helper from input field
+function addIngredientFromInput() {
+    const input = document.getElementById("inventory-item-input");
+    const rawVal = input.value.trim();
+    if (!rawVal) return;
+    addIngredient(rawVal);
+    input.value = "";
+    input.focus();
 }
 
 // Sync profile inputs and stats dashboard
@@ -429,10 +527,87 @@ async function handleRecommendation(actionType) {
         HearthState.currentRecommendedRecipe = recommended;
         renderRecommendationResult(recommended);
 
+        // Start streaming the humanized directions!
+        const rawDirections = recommended.instructions && recommended.instructions[0] ? recommended.instructions[0] : "";
+        let queryText = "comfort food";
+        if (actionType === "search") {
+            queryText = inputVal;
+        } else if (actionType === "inventory") {
+            queryText = "pantry ingredients";
+        } else if (actionType === "preference") {
+            queryText = "taste preferences";
+        }
+        streamDirections(recommended, rawDirections, recommended.title, queryText);
     } else {
         showToast(fetchError || "Failed to get a recommendation from the server. Please try again.", "danger");
     }
 }
+
+// Asynchronously streams humanized recipe directions from the backend to the UI
+async function streamDirections(recipe, rawDirections, recipeTitle, queryText) {
+    const directionsContainer = document.querySelector(".recipe-directions-prose-container");
+    if (!directionsContainer) return;
+
+    // Show a cozy loading indicator/pulsing state in the directions prose
+    directionsContainer.innerHTML = `
+        <div class="directions-streaming-loader" style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px;">
+            <span class="sparkle-spin" style="display: inline-block; animation: spin 2s infinite linear; color: var(--cozy-orange);"><i data-lucide="sparkles"></i></span>
+            <span class="streaming-text" style="font-size: 14px; font-style: italic; color: var(--text-secondary);">Hearth is generating directions for you. Please wait...</span>
+        </div>
+        <p class="recipe-directions-prose streaming-content" style="opacity: 0.6; transition: opacity 0.35s; white-space: pre-wrap;"></p>
+    `;
+    lucide.createIcons();
+
+    const textElement = directionsContainer.querySelector(".streaming-content");
+    let accumulatedText = "";
+    let firstChunkReceived = false;
+
+    try {
+        const url = `/api/humanize-stream?raw_directions=${encodeURIComponent(rawDirections)}&recipe_title=${encodeURIComponent(recipeTitle)}&user_query=${encodeURIComponent(queryText)}`;
+        const response = await fetch(url, {
+            method: "POST"
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error ${response.status}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value, { stream: true });
+            if (chunk) {
+                if (!firstChunkReceived) {
+                    firstChunkReceived = true;
+                    // Remove the loader card when we get the first token
+                    const loaderEl = directionsContainer.querySelector(".directions-streaming-loader");
+                    if (loaderEl) loaderEl.remove();
+                    textElement.style.opacity = "1";
+                }
+                accumulatedText += chunk;
+                // Render text with linebreaks formatted
+                textElement.innerHTML = accumulatedText.replace(/\n/g, "<br>");
+            }
+        }
+
+        // Final fallback if the output is too short or empty
+        if (!accumulatedText || accumulatedText.trim().length < 15) {
+            textElement.innerHTML = rawDirections.replace(/\n/g, "<br>");
+        } else {
+            // Save the successfully streamed humanized text back to the recipe state instructions
+            recipe.instructions = [accumulatedText];
+        }
+
+    } catch (err) {
+        console.warn("Streaming humanize failed, falling back to raw directions:", err);
+        directionsContainer.innerHTML = `<p class="recipe-directions-prose">${rawDirections.replace(/\n/g, "<br>")}</p>`;
+    }
+}
+
 
 // Render dynamic recommended recipe // Render dynamic recommended recipe layout
 function renderRecommendationResult(recipe) {
@@ -1197,6 +1372,7 @@ async function loadUserData(authUser) {
         // Toggle UI updates
         hideAuthOverlay();
         syncProfileFormAndStats();
+        renderInventoryPills();
         renderRecentHistory();
         renderFullHistory();
 
@@ -1210,5 +1386,123 @@ async function loadUserData(authUser) {
             console.error("Failed to sign out on error:", signOutErr);
         }
         resetAppStateToGuest();
+    }
+}
+
+// Add Ingredient
+async function addIngredient(name) {
+    const cleanVal = name.toLowerCase().trim();
+    if (HearthState.inventory.includes(cleanVal)) {
+        showToast(`"${name}" is already in your pantry!`, "info");
+        return;
+    }
+    try {
+        const { error } = await supabaseClient
+            .from("inventory")
+            .insert([{ user_id: HearthState.currentUserDbId, ingredient: cleanVal }]);
+
+        if (error) throw error;
+
+        HearthState.inventory.push(cleanVal);
+        renderInventoryPills();
+        syncProfileFormAndStats();
+        showToast(`Added "${name}" to pantry`, "success");
+    } catch (err) {
+        console.error("Error adding ingredient:", err);
+        showToast("Failed to add ingredient", "danger");
+    }
+}
+
+// Delete Ingredient
+async function removeIngredient(name) {
+    try {
+        const { error } = await supabaseClient
+            .from("inventory")
+            .delete()
+            .eq("user_id", HearthState.currentUserDbId)
+            .eq("ingredient", name);
+
+        if (error) throw error;
+
+        HearthState.inventory = HearthState.inventory.filter(i => i !== name);
+        renderInventoryPills();
+        syncProfileFormAndStats();
+        showToast(`Removed "${name}"`, "info");
+    } catch (err) {
+        console.error("Error removing ingredient:", err);
+        showToast("Failed to remove ingredient", "danger");
+    }
+}
+
+// Clear all inventory
+async function clearAllInventory() {
+    if (HearthState.inventory.length === 0) return;
+    showCozyConfirm("Clear Pantry", "Are you sure you want to clear your pantry?", async () => {
+        try {
+            const { error } = await supabaseClient
+                .from("inventory")
+                .delete()
+                .eq("user_id", HearthState.currentUserDbId);
+
+            if (error) throw error;
+
+            HearthState.inventory = [];
+            renderInventoryPills();
+            syncProfileFormAndStats();
+            showToast("Pantry inventory cleared", "info");
+        } catch (err) {
+            console.error("Error clearing inventory:", err);
+            showToast("Failed to clear pantry", "danger");
+        }
+    });
+}
+
+// Clear all history
+async function clearAllHistory() {
+    if (HearthState.history.length === 0) return;
+    showCozyConfirm("Clear History", "Are you sure you want to clear your entire recipe history? This cannot be undone.", async () => {
+        try {
+            const { error } = await supabaseClient
+                .from("history")
+                .delete()
+                .eq("user_id", HearthState.currentUserDbId);
+
+            if (error) throw error;
+
+            HearthState.history = [];
+            renderRecentHistory();
+            renderFullHistory();
+            syncProfileFormAndStats();
+            showToast("All cooking history cleared.", "info");
+        } catch (err) {
+            console.error("Error clearing history:", err);
+            showToast("Failed to clear history", "danger");
+        }
+    });
+}
+
+// Update Profile details
+async function saveProfileDetails(nameInput, emailInput, ageInput, countryInput) {
+    try {
+        const { error } = await supabaseClient
+            .from("users")
+            .update({
+                name: nameInput,
+                age: ageInput,
+                country: countryInput
+            })
+            .eq("user_id", HearthState.currentUserDbId);
+
+        if (error) throw error;
+
+        HearthState.profile.name = nameInput;
+        HearthState.profile.age = ageInput;
+        HearthState.profile.country = countryInput;
+
+        syncProfileFormAndStats();
+        showToast("Profile details saved successfully!", "success");
+    } catch (err) {
+        console.error("Error saving profile details:", err);
+        showToast("Failed to save profile details", "danger");
     }
 }
