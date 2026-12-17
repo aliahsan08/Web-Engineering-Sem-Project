@@ -8,7 +8,7 @@ os.environ["HF_HUB_DISABLE_XET"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 import jwt
 from fastapi import FastAPI, Depends, HTTPException, Security, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -23,9 +23,15 @@ from botocore.exceptions import ClientError
 import faiss
 from huggingface_hub import hf_hub_download
 from sentence_transformers import SentenceTransformer
+import httpx
 
 # Load Environment Variables from .env file
 load_dotenv()
+
+# LLM Configuration Constants loaded from environment
+HF_TOKEN = os.getenv("HF_TOKEN")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+FALLBACK_LLM_URL = os.getenv("FALLBACK_LLM_URL")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
@@ -263,6 +269,153 @@ def format_directions(raw_value):
     if not steps:
         return ""
     return " ".join(step.strip() for step in steps if step.strip())
+
+
+# LLM: Humanize recipe directions using external microservice
+def humanize_directions(raw_directions: str, recipe_title: str, user_query: str) -> str:
+    """
+    Calls the dedicated LLM microservice to rewrite recipe directions.
+    Falls back to raw_directions if the API fails or times out.
+    """
+    if not raw_directions:
+        return raw_directions
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are Hearth, a warm and encouraging cooking assistant. "
+                "Your ONLY task is to rewrite raw recipe steps to sound friendly and clear. "
+                "CRITICAL RULES:\n"
+                "1. Keep ALL original numbers, times, temperatures, and measurements exactly as given.\n"
+                "2. Do NOT add new ingredients, steps, or cooking advice.\n"
+                "3. Output ONLY the rewritten steps. Do not include conversational filler like 'Sure, here is your recipe' or 'Enjoy your meal!'."
+            )
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Recipe: {recipe_title}\n"
+                f"Context: The user wanted a recipe matching '{user_query}'.\n\n"
+                f"Raw Directions:\n{raw_directions}\n\n"
+                f"Rewritten Steps:"
+            )
+        }
+    ]
+
+    try:
+        response = httpx.post(
+            FALLBACK_LLM_URL or "https://aliahsan08-hearth-llm-engine.hf.space/generate", 
+            json={"messages": messages, "max_tokens": 150},
+            timeout=30.0
+        )
+        
+        if response.status_code == 200:
+            result = response.json().get("text", "")
+            if result and len(result) > 20:
+                return result
+                
+        return raw_directions 
+        
+    except httpx.RequestError as e:
+        print(f"Warning: LLM API Call failed: {e}")
+        return raw_directions
+
+
+@app.post("/api/humanize-stream", dependencies=[Depends(recipe_limiter)])
+async def stream_humanize(raw_directions: str, recipe_title: str, user_query: str):
+    """
+    Streams humanized recipe steps using Groq (Llama 3) as the primary engine,
+    with an automatic fallback to our custom Hugging Face microservice.
+    """
+    if not raw_directions:
+        async def empty_generator():
+            yield raw_directions
+        return StreamingResponse(empty_generator(), media_type="text/event-stream")
+
+    # Universal Messages Payload
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are Hearth, a warm and encouraging cooking assistant. "
+                "Your ONLY task is to rewrite raw recipe steps to sound friendly and clear. "
+                "CRITICAL RULES:\n"
+                "1. Keep ALL original numbers, times, temperatures, and measurements exactly as given.\n"
+                "2. Do NOT add new ingredients, steps, or cooking advice.\n"
+                "3. Output ONLY the rewritten steps. Do not include conversational filler."
+            )
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Recipe: {recipe_title}\n"
+                f"Context: The user wanted a recipe matching '{user_query}'.\n\n"
+                f"Raw Directions:\n{raw_directions}\n\n"
+                f"Rewritten Steps:"
+            )
+        }
+    ]
+
+    async def combined_stream_generator():
+        async with httpx.AsyncClient() as client:
+            
+            # STEP 1: Attempt Groq API (Ultra-Fast)
+            if GROQ_API_KEY:
+                print("Using Groq API (Llama 3.1) for humanization stream...", flush=True)
+                groq_headers = {"Authorization": f"Bearer {GROQ_API_KEY}"}
+                groq_payload = {
+                    "model": "llama-3.1-8b-instant",
+                    "messages": messages,
+                    "max_tokens": 200,
+                    "stream": True
+                }
+                
+                try:
+                    async with client.stream("POST", "https://api.groq.com/openai/v1/chat/completions", headers=groq_headers, json=groq_payload, timeout=8.0) as groq_response:
+                        if groq_response.status_code == 200:
+                            # Parse Groq's Server-Sent Events (SSE) format
+                            async for line in groq_response.aiter_lines():
+                                if line.startswith("data: "):
+                                    data_str = line[6:].strip()
+                                    if data_str == "[DONE]":
+                                        break
+                                    try:
+                                        data_json = json.loads(data_str)
+                                        delta = data_json["choices"][0].get("delta", {})
+                                        if "content" in delta:
+                                            yield delta["content"]
+                                    except json.JSONDecodeError:
+                                        continue
+                            return  # Success, exit generator
+                        else:
+                            # CRITICAL: Read the actual error body from Groq before cascading
+                            error_body = await groq_response.aread()
+                            print(f"Groq API Failed (Status {groq_response.status_code}): {error_body.decode('utf-8')}", flush=True)
+                            print("Cascading to fallback...", flush=True)
+                except httpx.RequestError as e:
+                    print(f"Groq API Connection Error: {e}. Cascading to fallback...", flush=True)
+
+            # STEP 2: Attempt Fallback Custom Space (Slow, but reliable)
+            if FALLBACK_LLM_URL:
+                print("Using Fallback custom space (personal) for humanization stream...")
+                fallback_payload = {"messages": messages, "max_tokens": 90}
+                try:
+                    async with client.stream("POST", FALLBACK_LLM_URL, json=fallback_payload, timeout=40.0) as fallback_response:
+                        if fallback_response.status_code == 200:
+                            # Parse custom FastAPI raw text stream
+                            async for chunk in fallback_response.aiter_text():
+                                if chunk:
+                                    yield chunk
+                            return
+                except httpx.RequestError as e:
+                    print(f"Fallback API Error: {e}. Cascading to raw text...")
+
+            # STEP 3: Absolute Failsafe (Return unformatted text)
+            print("Cascading to raw directions failsafe...")
+            yield raw_directions
+
+    return StreamingResponse(combined_stream_generator(), media_type="text/event-stream")
 
 
 # CORE: Build a recipe response dict from DynamoDB item
