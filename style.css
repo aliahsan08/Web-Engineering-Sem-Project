@@ -2110,6 +2110,183 @@ button {
 }
 
 /* ==========================================
+   RESPONSIVE DESIGN (MEDIA QUERIES)
+   ========================================== */
+
+@media (max-width: 900px) {
+    .profile-layout-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .recipe-layout-columns {
+        grid-template-columns: 1fr;
+        gap: 24px;
+    }
+    
+    .history-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    
+    .recent-history-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 600px) {
+    .header-container {
+        padding: 0 12px;
+    }
+    
+    .brand-name {
+        display: none; /* Hide text logo on extra small screens if menu is tight */
+    }
+    
+    .nav-links {
+        gap: 2px;
+    }
+    
+    .nav-tab {
+        padding: 8px 10px;
+    }
+    
+    .nav-tab span {
+        display: none; /* Hide tab label text, show icons only */
+    }
+    
+    .profile-avatar-btn {
+        padding: 4px;
+    }
+    
+    .nav-username {
+        display: none;
+    }
+    
+    .hero-card {
+        padding: 24px;
+        flex-direction: column;
+        text-align: center;
+        gap: 24px;
+    }
+    
+    .hero-title {
+        font-size: 28px;
+    }
+    
+    .cozy-fire-graphic {
+        width: 90px;
+        height: 90px;
+    }
+    
+    .recommender-search-bar {
+        flex-direction: column;
+        gap: 12px;
+    }
+    
+    .search-enter-btn {
+        width: 100%;
+    }
+    
+    .recommend-helper-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+    
+    .recommend-btn-wrapper {
+        width: 100%;
+    }
+    
+    .recommend-btn {
+        width: 100%;
+        height: 52px;
+    }
+    
+    .recommend-options-menu {
+        width: 100%;
+    }
+    
+    .recent-history-grid, .history-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .checkbox-options-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    
+    .input-group-row {
+        grid-template-columns: 1fr;
+    }
+    
+    .history-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .inventory-input-row {
+        flex-direction: column;
+    }
+    
+    .inventory-input-row button {
+        width: 100%;
+    }
+    
+    .inventory-actions-card {
+        flex-direction: column;
+        text-align: center;
+    }
+    
+    .search-by-inventory-btn {
+        width: 100%;
+    }
+    
+    .recipe-display-card {
+        padding: 20px 16px;
+    }
+    
+    .recipe-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+    
+    .recipe-quick-stats {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    
+    .stat-item {
+        padding: 6px 12px;
+        font-size: 12px;
+    }
+    
+    .recipe-modal-overlay {
+        padding: 12px 8px;
+    }
+    
+    .modal-body {
+        padding: 20px 16px;
+    }
+    
+    .modal-close-btn {
+        top: 12px;
+        right: 12px;
+        width: 32px;
+        height: 32px;
+    }
+    
+    .recipe-actions {
+        flex-direction: column;
+        gap: 16px;
+        align-items: stretch;
+        text-align: center;
+    }
+    
+    .recipe-actions button {
+        width: 100%;
+    }
+}
+
+/* ==========================================
    HEARTH AUTH & CONFIGURATION UI STYLES
    ========================================== */
 
@@ -2306,3 +2483,65 @@ button {
     height: 14px;
 }
 
+/* Profile action row alignment */
+.profile-action-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.profile-action-row .save-preferences-btn {
+    flex: 2;
+}
+
+.profile-action-row .logout-profile-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    background: rgba(220, 38, 38, 0.05);
+    border: 1.5px solid rgba(220, 38, 38, 0.2);
+    color: hsl(5, 80%, 65%);
+    transition: all var(--transition-fast);
+}
+
+.profile-action-row .logout-profile-btn:hover {
+    background: rgba(220, 38, 38, 0.12);
+    border-color: rgba(220, 38, 38, 0.35);
+    color: hsl(5, 85%, 70%);
+}
+
+/* Responsive adjustment for auth overlay inputs */
+@media (max-width: 480px) {
+    .auth-card {
+        padding: 24px 16px;
+    }
+    
+    .form-group-row {
+        flex-direction: column;
+        gap: 18px;
+    }
+    
+    .profile-action-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+    
+    .logout-nav-btn span {
+        display: none;
+    }
+    
+    .logout-nav-btn {
+        padding: 8px;
+        width: 38px;
+        height: 38px;
+        justify-content: center;
+    }
+}
